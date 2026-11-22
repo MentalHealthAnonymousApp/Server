@@ -102,6 +102,17 @@ const getAdminPurchases = catchAsync(async (req: Request, res: Response) => {
     });
 });
 
+const getPackagePrices = catchAsync(async (_req: Request, res: Response) => {
+    const result = await PackagePurchaseServices.getPackagePrices();
+    res.set('Cache-Control', 'public, max-age=60');
+    sendResponse(res, {
+        statusCode: StatusCodes.OK,
+        success: true,
+        message: 'Package prices fetched successfully',
+        data: result,
+    });
+});
+
 const getAdminPurchaseStats = catchAsync(async (_req: Request, res: Response) => {
     const result = await PackagePurchaseServices.getAdminPurchaseStats();
     sendResponse(res, {
@@ -123,6 +134,7 @@ const sendConsultationLink = catchAsync(async (req: Request, res: Response) => {
 });
 
 const PackagePurchaseController = {
+    getPackagePrices,
     getAdminPurchases,
     getAdminPurchaseStats,
     sendConsultationLink,

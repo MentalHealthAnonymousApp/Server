@@ -12,11 +12,10 @@ import NormalUser from '../normal_user/normal_user.model';
 import sendEmail from '../../utilities/sendEmail';
 import { escapeHtml } from '../message/message.template';
 
-const expectedAmountsMinor: Record<TPackageTier, number> = {
-    basic: 4900,
-    standard: 7900,
-    premium: 14900,
-};
+/** How long the public price list is cached before Stripe is asked again. */
+const PRICE_CACHE_TTL_MS = 5 * 60 * 1000;
+
+type UsablePrice = Stripe.Price & { unit_amount: number; product: string };
 
 let stripeClient: Stripe | undefined;
 
@@ -39,6 +38,68 @@ const priceIdForTier = (tier: TPackageTier): string => {
         throw new AppError(StatusCodes.SERVICE_UNAVAILABLE, `Stripe price is not configured for the ${tier} package`);
     }
     return priceId;
+};
+
+const priceCache = new Map<TPackageTier, { price: UsablePrice; expiresAt: number }>();
+
+/**
+ * Stripe is the single source of truth for package prices. The .env only says WHICH
+ * Stripe Price belongs to each tier; the amount is whatever that Price says.
+ */
+const retrieveTierPrice = async (
+    tier: TPackageTier,
+    { fresh = false }: { fresh?: boolean } = {}
+): Promise<UsablePrice> => {
+    const cached = priceCache.get(tier);
+    if (!fresh && cached && cached.expiresAt > Date.now()) return cached.price;
+
+    const priceId = priceIdForTier(tier);
+    let price: Stripe.Price;
+    try {
+        price = await getStripe().prices.retrieve(priceId);
+    } catch (error) {
+        errorLogger.error(`Unable to retrieve the configured Stripe price for ${tier}`, error);
+        const stripeErrorCode =
+            typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined;
+        if (stripeErrorCode === 'resource_missing') {
+            throw new AppError(
+                StatusCodes.SERVICE_UNAVAILABLE,
+                `The configured ${tier} Stripe Price is unavailable for the current Stripe key. Use Price IDs and a secret key from the same mode (test or live).`
+            );
+        }
+        throw new AppError(StatusCodes.BAD_GATEWAY, 'Could not verify the configured Stripe package price');
+    }
+
+    if (
+        !price.active ||
+        price.type !== 'one_time' ||
+        price.currency !== 'usd' ||
+        !Number.isSafeInteger(price.unit_amount) ||
+        (price.unit_amount ?? 0) <= 0 ||
+        typeof price.product !== 'string'
+    ) {
+        priceCache.delete(tier);
+        errorLogger.error(`Stripe price ${priceId} for ${tier} is not an active one-time USD price`);
+        throw new AppError(
+            StatusCodes.SERVICE_UNAVAILABLE,
+            `The ${tier} package is temporarily unavailable. Please try again later.`
+        );
+    }
+
+    const usable = price as UsablePrice;
+    priceCache.set(tier, { price: usable, expiresAt: Date.now() + PRICE_CACHE_TTL_MS });
+    return usable;
+};
+
+/** Public price list for the website/app. A tier that is misconfigured is returned as unavailable. */
+const getPackagePrices = async () => {
+    const results = await Promise.allSettled(PACKAGE_TIERS.map((tier) => retrieveTierPrice(tier)));
+    return PACKAGE_TIERS.map((tier, index) => {
+        const result = results[index];
+        return result.status === 'fulfilled'
+            ? { tier, available: true, amountMinor: result.value.unit_amount, currency: result.value.currency }
+            : { tier, available: false, amountMinor: null, currency: null };
+    });
 };
 
 const websiteOrigin = (): string => {
@@ -66,36 +127,8 @@ const createCheckoutSession = async (
     }
 
     const stripe = getStripe();
-    const priceId = priceIdForTier(packageTier);
-    let price: Stripe.Price;
-    try {
-        price = await stripe.prices.retrieve(priceId);
-    } catch (error) {
-        errorLogger.error(`Unable to retrieve the configured Stripe price for ${packageTier}`, error);
-        const stripeErrorCode =
-            typeof error === 'object' && error !== null && 'code' in error
-                ? error.code
-                : undefined;
-        if (stripeErrorCode === 'resource_missing') {
-            throw new AppError(
-                StatusCodes.SERVICE_UNAVAILABLE,
-                `The configured ${packageTier} Stripe Price is unavailable for the current Stripe key. Use Price IDs and a secret key from the same mode (test or live).`
-            );
-        }
-        throw new AppError(StatusCodes.BAD_GATEWAY, 'Could not verify the configured Stripe package price');
-    }
-    if (
-        !price.active ||
-        price.type !== 'one_time' ||
-        price.currency !== 'usd' ||
-        price.unit_amount !== expectedAmountsMinor[packageTier] ||
-        typeof price.product !== 'string'
-    ) {
-        throw new AppError(
-            StatusCodes.BAD_REQUEST,
-            `The Stripe price for ${packageTier} must be an active one-time USD price of $${expectedAmountsMinor[packageTier] / 100}`
-        );
-    }
+    // Always re-read the price at checkout so an archived/changed price is never charged from cache.
+    const price = await retrieveTierPrice(packageTier, { fresh: true });
 
     const baseUrl = websiteOrigin();
     const purchase = await PackagePurchase.create({
@@ -555,6 +588,7 @@ const sendConsultationLink = async (
 };
 
 const PackagePurchaseServices = {
+    getPackagePrices,
     createCheckoutSession,
     verifyCheckoutSession,
     getMyUnusedCredits,

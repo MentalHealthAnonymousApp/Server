@@ -19,6 +19,9 @@ const checkoutLimiter = rateLimit({
     },
 });
 
+// Public: live package prices (read from the Stripe Prices configured in .env)
+router.get('/prices', PackagePurchaseController.getPackagePrices);
+
 router.post(
     '/checkout-session',
     auth(USER_ROLE.user),

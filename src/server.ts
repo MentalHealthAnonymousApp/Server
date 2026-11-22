@@ -8,6 +8,7 @@ import seedSuperAdmin from './app/DB';
 import { errorLogger, logger } from './app/shared/logger';
 import { initializeSocket } from './app/socket/socket';
 import './app/events/listeners/message.listeners';
+import './app/events/listeners/support.listeners';
 import { startMessageAutoApprovalJob } from './app/modules/message/message.cron';
 
 let myServer: HTTPServer | undefined;
