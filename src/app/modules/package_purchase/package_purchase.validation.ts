@@ -6,6 +6,8 @@ const createCheckoutSessionValidationSchema = z.object({
         packageTier: z.enum(PACKAGE_TIERS, {
             required_error: 'A package tier is required',
         }),
+        // 'app' sends Stripe back to app-friendly website pages instead of the web flow.
+        returnTo: z.enum(['web', 'app']).optional(),
     }),
 });
 

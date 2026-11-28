@@ -151,6 +151,10 @@ const sendNotification = async ({
     }
 
     // 2. OFFLINE PUSH (NEW SYSTEM)
+    // Group receivers such as 'admin' have no devices; push only to real user IDs.
+    if (!mongoose.Types.ObjectId.isValid(userId)) {
+        return notification;
+    }
     const devices = await Device.find({
         userId: new mongoose.Types.ObjectId(userId),
         isActive: true,

@@ -17,7 +17,8 @@ const createCheckoutSession = catchAsync(async (req: Request, res: Response) => 
     const result = await PackagePurchaseServices.createCheckoutSession(
         user.profileId,
         typeof user.email === 'string' ? user.email : undefined,
-        req.body.packageTier as TPackageTier
+        req.body.packageTier as TPackageTier,
+        req.body.returnTo === 'app' ? 'app' : 'web'
     );
 
     sendResponse(res, {

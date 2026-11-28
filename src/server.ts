@@ -39,10 +39,18 @@ async function main() {
         });
 
         // Global termination signal handler
+        // The DB connection, socket server and cron job keep the process alive,
+        // so exit explicitly; otherwise restarts (e.g. ts-node-dev) hang.
         process.on('SIGTERM', () => {
             logger.info('SIGTERM signal received');
+            setTimeout(() => process.exit(0), 5000).unref();
             if (myServer) {
-                myServer.close(() => logger.info('Server closed gracefully'));
+                myServer.close(() => {
+                    logger.info('Server closed gracefully');
+                    process.exit(0);
+                });
+            } else {
+                process.exit(0);
             }
         });
     } catch (error) {

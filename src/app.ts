@@ -28,14 +28,9 @@ app.use(cookieParser());
 app.use(
     cors({
         origin: [
-            'http://localhost:3007',
-            'http://localhost:3008',
             'http://localhost:3000',
             'http://localhost:3001',
-            'http://10.10.20.48:3000',
-            'http://localhost:9090',
-            'http://10.10.20.43:9090',
-            "http://localhost:5173"
+            "https://www.mhaapp.com",
         ],
         credentials: true,
     })

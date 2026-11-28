@@ -120,7 +120,8 @@ const websiteOrigin = (): string => {
 const createCheckoutSession = async (
     userId: string,
     email: string | undefined,
-    packageTier: TPackageTier
+    packageTier: TPackageTier,
+    returnTo: 'web' | 'app' = 'web'
 ) => {
     if (!Types.ObjectId.isValid(userId)) {
         throw new AppError(StatusCodes.UNAUTHORIZED, 'Authenticated user profile is invalid');
@@ -159,8 +160,8 @@ const createCheckoutSession = async (
             customer_email: email,
             metadata,
             payment_intent_data: { metadata },
-            success_url: `${baseUrl}/packages/success?session_id={CHECKOUT_SESSION_ID}`,
-            cancel_url: `${baseUrl}/packages?checkout=cancelled`,
+            success_url: `${baseUrl}/packages/success?session_id={CHECKOUT_SESSION_ID}${returnTo === 'app' ? '&source=app' : ''}`,
+            cancel_url: `${baseUrl}/packages?checkout=cancelled${returnTo === 'app' ? '&source=app' : ''}`,
         });
 
         if (!session.url) {
@@ -175,7 +176,7 @@ const createCheckoutSession = async (
             throw new Error('Could not link the Stripe Checkout session to its purchase');
         }
 
-        return { checkoutUrl: session.url };
+        return { checkoutUrl: session.url, sessionId: session.id };
     } catch (error) {
         await PackagePurchase.updateOne(
             { _id: purchase._id, status: 'pending' },
