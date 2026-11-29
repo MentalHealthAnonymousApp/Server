@@ -34,6 +34,7 @@ app.use(
             "https://mhaapp.com",
             "https://admin.mhaapp.com",
             "https://www.admin.mhaapp.com",
+            "http://localhost:5173",
         ],
         credentials: true,
     })
