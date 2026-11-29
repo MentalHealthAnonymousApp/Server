@@ -33,7 +33,22 @@ const getAdminUsers = async (query: Record<string, unknown>) => {
 
   if (typeof query.searchTerm === 'string' && query.searchTerm.trim()) {
     const regex = new RegExp(escapeRegex(query.searchTerm.trim().slice(0, 100)), 'i');
-    filter.$or = [{ fullName: regex }, { firstName: regex }, { lastName: regex }, { email: regex }, { phone: regex }];
+    const or: Record<string, unknown>[] = [
+      { fullName: regex },
+      { firstName: regex },
+      { lastName: regex },
+      { email: regex },
+      { phone: regex },
+    ];
+    // "First Last" searches: match the first word against firstName and the rest against lastName.
+    const [first, ...rest] = query.searchTerm.trim().slice(0, 100).split(/\s+/);
+    if (rest.length) {
+      or.push({
+        firstName: new RegExp(escapeRegex(first), 'i'),
+        lastName: new RegExp(escapeRegex(rest.join(' ')), 'i'),
+      });
+    }
+    filter.$or = or;
   }
 
   const [users, total] = await Promise.all([

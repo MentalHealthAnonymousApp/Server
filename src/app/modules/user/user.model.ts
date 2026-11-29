@@ -40,6 +40,8 @@ const userSchema = new Schema<TUser, UserModel>(
         },
         password: {
             type: String,
+            // Never returned by queries unless explicitly selected with '+password'.
+            select: false,
         },
         passwordChangedAt: {
             type: Date,
@@ -115,6 +117,15 @@ const userSchema = new Schema<TUser, UserModel>(
     },
     {
         timestamps: true,
+        toJSON: {
+            // Credentials and one-time codes never leave the API.
+            transform: (_doc, ret: Record<string, unknown>) => {
+                delete ret.password;
+                delete ret.verifyCode;
+                delete ret.resetCode;
+                return ret;
+            },
+        },
     }
 );
 
@@ -130,10 +141,6 @@ userSchema.pre('save', async function (next) {
     next();
 });
 
-userSchema.post('save', function (doc, next) {
-    doc.password = '';
-    next();
-});
 
 // statics method for check is user exists
 userSchema.statics.isUserExists = async function (phoneNumber: string) {

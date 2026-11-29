@@ -148,6 +148,8 @@ import { ErrorRequestHandler } from 'express';
 import { ZodError } from 'zod';
 import AppError from '../error/appError';
 import mongoose from 'mongoose';
+import config from '../config';
+
 const globalErrorHandler: ErrorRequestHandler = (
   err,
   req,
@@ -179,6 +181,7 @@ const globalErrorHandler: ErrorRequestHandler = (
     errorDetails = {
       issues: err.issues,
     };
+    statusCode = 400;
   } else if (err instanceof mongoose.Error.ValidationError) {
     // message = 'Mongoose Validation Error';
     errorMessage = Object.values(err.errors)
@@ -194,14 +197,21 @@ const globalErrorHandler: ErrorRequestHandler = (
     // message = 'Invalid ID';
     errorMessage = `${err.value} is not a valid ID!`;
     errorDetails = err;
+  } else if (err instanceof URIError) {
+    statusCode = 400;
+    errorMessage = 'Malformed request URL';
+  } else if (typeof err?.status === 'number' && err.status >= 400 && err.status < 500) {
+    // body-parser / express errors (invalid JSON, payload too large, bad encoding)
+    statusCode = err.status;
+    errorMessage = err.expose && err.message ? err.message : 'Invalid request';
   }
   return res.status(statusCode).json({
     success: false,
     message: errorMessage,
     // errorMessage: errorMessage,
     errorDetails,
-    stack: err?.stack || null,
-    // err,
+    // Stack traces only in development; never expose server internals in production.
+    ...(config.NODE_ENV === 'development' ? { stack: err?.stack || null } : {}),
   });
 };
 

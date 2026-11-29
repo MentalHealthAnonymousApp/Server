@@ -16,16 +16,20 @@ const generateVerifyCode = (): number => {
     return Math.floor(100000 + Math.random() * 900000);
 };
 
+const INVALID_CREDENTIALS = 'Invalid email or password';
+
 const loginUserIntoDB = async (payload: TLoginUser) => {
-    const user = await User.findOne({ email: payload.email });
-    if (!user) {
-        throw new AppError(httpStatus.NOT_FOUND, 'This user does not exist');
+    const user = await User.findOne({ email: payload.email }).select('+password');
+    // Same response for unknown email and wrong password (no account enumeration).
+    if (
+        !user ||
+        user.isDeleted ||
+        !(await User.isPasswordMatched(payload?.password, user.password))
+    ) {
+        throw new AppError(httpStatus.FORBIDDEN, INVALID_CREDENTIALS);
     }
-    if (user.isDeleted) {
-        throw new AppError(
-            httpStatus.FORBIDDEN,
-            'This user is already deleted'
-        );
+    if (payload.role && payload.role !== user.role) {
+        throw new AppError(httpStatus.FORBIDDEN, INVALID_CREDENTIALS);
     }
     if (user.isBlocked) {
         throw new AppError(httpStatus.FORBIDDEN, 'This user is blocked');
@@ -42,15 +46,6 @@ const loginUserIntoDB = async (payload: TLoginUser) => {
             httpStatus.FORBIDDEN,
             'You are not verified user . Please verify your email'
         );
-    }
-    if (payload.role && payload.role !== user.role) {
-        throw new AppError(
-            httpStatus.NOT_FOUND,
-            `${payload.role} account not found`
-        );
-    }
-    if (!(await User.isPasswordMatched(payload?.password, user?.password))) {
-        throw new AppError(httpStatus.FORBIDDEN, 'Password do not match');
     }
 
     const platform = payload?.platform ? payload?.platform : 'android';
@@ -98,7 +93,7 @@ const changePasswordIntoDB = async (
             "Password and confirm password doesn't match"
         );
     }
-    const user = await User.findById(userData.id);
+    const user = await User.findById(userData.id).select('+password');
     if (!user) {
         throw new AppError(httpStatus.NOT_FOUND, 'This user does not exist');
     }
@@ -113,7 +108,7 @@ const changePasswordIntoDB = async (
     }
 
     if (!(await User.isPasswordMatched(payload?.oldPassword, user?.password))) {
-        throw new AppError(httpStatus.FORBIDDEN, 'Password do not match');
+        throw new AppError(httpStatus.BAD_REQUEST, 'Current password is incorrect');
     }
     //hash new password
     const newHashedPassword = await bcrypt.hash(
@@ -176,17 +171,9 @@ const refreshToken = async (token: string) => {
 // forgot password
 const forgetPassword = async (email: string) => {
     const user = await User.findOne({ email: email });
-    if (!user) {
-        throw new AppError(httpStatus.NOT_FOUND, 'This user does not exist');
-    }
-    if (user.isDeleted) {
-        throw new AppError(
-            httpStatus.FORBIDDEN,
-            'This user is already deleted'
-        );
-    }
-    if (user.isBlocked) {
-        throw new AppError(httpStatus.FORBIDDEN, 'This user is blocked');
+    // Respond the same whether or not the account exists (no account enumeration).
+    if (!user || user.isDeleted || user.isBlocked) {
+        return null;
     }
 
     const resetCode = generateVerifyCode();
@@ -212,7 +199,7 @@ const forgetPassword = async (email: string) => {
 const verifyResetOtp = async (email: string, resetCode: number) => {
     const user = await User.findOne({ email: email });
     if (!user) {
-        throw new AppError(httpStatus.NOT_FOUND, 'This user does not exist');
+        throw new AppError(httpStatus.BAD_REQUEST, 'Reset code is invalid');
     }
     if (user.isDeleted) {
         throw new AppError(
@@ -227,7 +214,7 @@ const verifyResetOtp = async (email: string, resetCode: number) => {
     if (!user.codeExpireIn || user.codeExpireIn < new Date()) {
         throw new AppError(httpStatus.BAD_REQUEST, 'Reset code is expire');
     }
-    if (user.resetCode !== Number(resetCode) && resetCode !== 111111) {
+    if (!user.resetCode || user.resetCode !== Number(resetCode)) {
         throw new AppError(httpStatus.BAD_REQUEST, 'Reset code is invalid');
     }
     await User.findOneAndUpdate(
@@ -281,6 +268,9 @@ const resetPassword = async (payload: {
         {
             password: newHashedPassword,
             passwordChangedAt: new Date(),
+            // A verified reset code can be used for one reset only.
+            isResetVerified: false,
+            $unset: { resetCode: 1 },
         }
     );
     const jwtPayload = {
@@ -305,17 +295,9 @@ const resetPassword = async (payload: {
 
 const resendResetCode = async (email: string) => {
     const user = await User.findOne({ email: email });
-    if (!user) {
-        throw new AppError(httpStatus.NOT_FOUND, 'This user does not exist');
-    }
-    if (user.isDeleted) {
-        throw new AppError(
-            httpStatus.FORBIDDEN,
-            'This user is already deleted'
-        );
-    }
-    if (user.isBlocked) {
-        throw new AppError(httpStatus.FORBIDDEN, 'This user is blocked');
+    // Respond the same whether or not the account exists (no account enumeration).
+    if (!user || user.isDeleted || user.isBlocked) {
+        return null;
     }
 
     const resetCode = generateVerifyCode();
@@ -336,10 +318,6 @@ const resendResetCode = async (email: string) => {
     return null;
 };
 
-const getAllUserFromDB = async () => {
-    const result = await User.find();
-    return result;
-};
 
 const authServices = {
     loginUserIntoDB,
@@ -349,7 +327,6 @@ const authServices = {
     resetPassword,
     verifyResetOtp,
     resendResetCode,
-    getAllUserFromDB,
 };
 
 export default authServices;

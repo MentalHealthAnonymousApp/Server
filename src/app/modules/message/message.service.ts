@@ -651,12 +651,14 @@ const deleteMessageFromDB = async (id: string) => {
         throw new AppError(StatusCodes.BAD_REQUEST, 'Invalid message ID');
     }
 
-    // Pending or in-flight messages must be reviewed first, otherwise the user's credit would be lost.
+    // Only finished messages (delivered or rejected) can be deleted. Pending, in-flight and
+    // failed-delivery messages must be approved/retried or rejected first, otherwise the
+    // user's credit would be lost.
     const deleted = await Message.findOneAndUpdate(
         {
             _id: id,
             isDeleted: false,
-            $nor: [{ status: 'pending' }, { status: 'approved', deliveryStatus: 'queued' }],
+            status: { $in: ['delivered', 'rejected'] },
         },
         { $set: { isDeleted: true } },
         { new: true }

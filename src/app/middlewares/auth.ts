@@ -3,7 +3,6 @@
 import { NextFunction, Request, Response } from 'express';
 import httpStatus from 'http-status';
 import jwt, { JwtPayload } from 'jsonwebtoken';
-import mongoose from 'mongoose';
 import config from '../config';
 import AppError from '../error/appError';
 import SuperAdmin from '../modules/superAdmin/superAdmin.model';
@@ -11,6 +10,7 @@ import { USER_ROLE } from '../modules/user/user.constant';
 import { TUserRole } from '../modules/user/user.interface';
 import catchAsync from '../utilities/catchasync';
 import NormalUser from '../modules/normal_user/normal_user.model';
+import Admin from '../modules/admin/admin.model';
 
 // make costume interface
 
@@ -51,26 +51,26 @@ const auth = (...requiredRoles: TUserRole[]) => {
 
             // get the user if that here ---------
             // const user = await User.findById(id);
+            const userSelect = {
+                path: 'user',
+                select: '_id isDeleted isBlocked isVerified passwordChangedAt isActive',
+            };
             let profileData: any;
-            if (role == USER_ROLE.admin) {
-                console.log('nice');
-            } else if (role == USER_ROLE.user) {
+            if (role === USER_ROLE.admin) {
+                profileData = await Admin.findOne({ user: id })
+                    .select('_id user')
+                    .populate(userSelect);
+            } else if (role === USER_ROLE.user) {
                 profileData = await NormalUser.findOne({ user: id })
                     .select('_id user')
-                    .populate({
-                        path: 'user',
-                        select: '_id isDeleted isBlocked isVerified passwordChangedAt isActive',
-                    });
-            }  else if (USER_ROLE.superAdmin) {
+                    .populate(userSelect);
+            } else if (role === USER_ROLE.superAdmin) {
                 profileData = await SuperAdmin.findOne({ user: id })
                     .select('_id user')
-                    .populate({
-                        path: 'user',
-                        select: '_id isDeleted isBlocked isVerified passwordChangedAt isActive',
-                    });
+                    .populate(userSelect);
             }
             if (!profileData) {
-                throw new AppError(httpStatus.NOT_FOUND, 'Unauthorized access');
+                throw new AppError(httpStatus.UNAUTHORIZED, 'Unauthorized access');
             }
             const { user } = profileData;
             if (!user) {
@@ -82,7 +82,7 @@ const auth = (...requiredRoles: TUserRole[]) => {
             if (user.isDeleted) {
                 throw new AppError(
                     httpStatus.UNAUTHORIZED,
-                    'Unauthorized access 2'
+                    'Unauthorized access'
                 );
             }
             if (user.isBlocked) {
@@ -115,8 +115,8 @@ const auth = (...requiredRoles: TUserRole[]) => {
             // }
             if (requiredRoles && !requiredRoles.includes(role)) {
                 throw new AppError(
-                    httpStatus.UNAUTHORIZED,
-                    'Your are not authorized 3'
+                    httpStatus.FORBIDDEN,
+                    'You do not have permission to perform this action'
                 );
             }
             // add those properties in req

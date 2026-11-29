@@ -57,10 +57,5 @@ router.post(
 );
 
 router.post('/resend-reset-code', authLimiter, authControllers.resendResetCode);
-router.get(
-    '/all-user',
-
-    authControllers.getAllUser
-);
 
 export const authRoutes = router;

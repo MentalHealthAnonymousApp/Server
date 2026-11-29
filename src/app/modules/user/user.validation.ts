@@ -14,6 +14,8 @@ export const registerUserValidationSchema = z.object({
         }),
         password: z.string().min(6, 'Password must be at least 6 characters'),
         confirmPassword: z.string().min(6, 'Confirm password is required'),
+        playerId: z.string().max(200).optional(),
+        platform: z.enum(['android', 'ios', 'web']).optional(),
     }),
 });
 

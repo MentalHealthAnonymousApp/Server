@@ -13,7 +13,6 @@ import { UpdateUserProfileDTO } from './user.dto';
 import { TUserRole } from './user.interface';
 import { User } from './user.model';
 import { createToken } from './user.utils';
-import bcrypt from 'bcrypt';
 import mongoose from 'mongoose';
 import NormalUser from '../normal_user/normal_user.model';
 type RegistrationPayload = {
@@ -79,8 +78,7 @@ export const registerUser = async (
         );
     }
 
-    const hashedPassword = await bcrypt.hash(password, 10);
-
+    // The plain password is hashed once by the User pre-save hook.
     const session = await mongoose.startSession();
 
     let user: any;
@@ -108,7 +106,7 @@ export const registerUser = async (
                         {
                             email: profileData.email,
                             phone: profileData.phone,
-                            password: hashedPassword,
+                            password,
                             role: 'user',
                             verifyCode,
                             codeExpireIn: new Date(Date.now() + 5 * 60 * 1000),
@@ -118,7 +116,7 @@ export const registerUser = async (
                     { session }
                 );
             } else {
-                user.password = hashedPassword;
+                user.password = password;
                 user.role = 'user';
                 user.verifyCode = verifyCode;
                 user.codeExpireIn = new Date(Date.now() + 5 * 60 * 1000);
@@ -160,8 +158,9 @@ export const registerUser = async (
 
         return profile;
     } catch (error: any) {
+        if (error instanceof AppError) throw error;
         throw new AppError(
-            httpStatus.NOT_FOUND,
+            httpStatus.INTERNAL_SERVER_ERROR,
             error?.message || 'Service unavailable'
         );
     } finally {
@@ -218,9 +217,28 @@ const resendVerifyCode = async (email: string) => {
     return null;
 };
 
+/** A normal user's account (User) merged with the name kept on their NormalUser profile. */
+const getNormalUserProfile = async (userId: string) => {
+    const [user, profile] = await Promise.all([
+        User.findById(userId),
+        NormalUser.findOne({ user: userId }).select('firstName lastName fullName').lean(),
+    ]);
+    if (!user) return null;
+    const account = user.toJSON() as Record<string, unknown>;
+    const fullName =
+        profile?.fullName || [profile?.firstName, profile?.lastName].filter(Boolean).join(' ');
+    return {
+        ...account,
+        firstName: profile?.firstName,
+        lastName: profile?.lastName,
+        fullName: fullName || undefined,
+        name: (typeof account.name === 'string' && account.name.trim()) || fullName || undefined,
+    };
+};
+
 const getMyProfile = async (userData: JwtPayload) => {
     if (userData.role === USER_ROLE.user) {
-        return User.findById(userData.id);
+        return getNormalUserProfile(userData.id);
     }
     if (userData.role === USER_ROLE.admin) {
         return Admin.findById(userData.profileId).populate('user');
@@ -233,12 +251,12 @@ const getMyProfile = async (userData: JwtPayload) => {
 };
 
 const deleteUserAccount = async (userData: JwtPayload, password: string) => {
-    const user = await User.findById(userData.id);
+    const user = await User.findById(userData.id).select('+password');
     if (!user) {
         throw new AppError(httpStatus.NOT_FOUND, 'User not found');
     }
     if (!(await User.isPasswordMatched(password, user.password))) {
-        throw new AppError(httpStatus.FORBIDDEN, 'Password do not match');
+        throw new AppError(httpStatus.BAD_REQUEST, 'Password is incorrect');
     }
 
     await User.findByIdAndDelete(userData.id);
@@ -258,10 +276,25 @@ const updateUserProfile = async (
         if (!profile) {
             throw new AppError(httpStatus.NOT_FOUND, 'Profile not found');
         }
-        profile = await User.findByIdAndUpdate(userData.id, payload, {
+        await User.findByIdAndUpdate(userData.id, payload, {
             new: true,
             runValidators: true,
         });
+
+        // Keep the NormalUser profile (used by community and the admin dashboard) in step.
+        const profileUpdate: Record<string, string> = {};
+        const name = payload.name?.trim();
+        if (name) {
+            const [firstName, ...rest] = name.split(/\s+/);
+            profileUpdate.firstName = firstName;
+            if (rest.length) profileUpdate.lastName = rest.join(' ');
+            profileUpdate.fullName = name;
+        }
+        if (payload.phone) profileUpdate.phone = payload.phone;
+        if (Object.keys(profileUpdate).length) {
+            await NormalUser.updateOne({ user: userData.id }, { $set: profileUpdate });
+        }
+        profile = await getNormalUserProfile(userData.id);
     } else if (userData.role === USER_ROLE.admin) {
         profile = await Admin.findById(userData.profileId);
         previousImage = profile?.profile_image;
