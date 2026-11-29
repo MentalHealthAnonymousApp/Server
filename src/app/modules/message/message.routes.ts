@@ -102,6 +102,13 @@ router.get(
     MessageController.getMessageStats
 );
 
+// Dashboard home overview: KPIs, trend and topic demand (before '/:id')
+router.get(
+    '/dashboard',
+    auth(USER_ROLE.admin, USER_ROLE.superAdmin),
+    MessageController.getDashboardOverview
+);
+
 // Get single message detail
 router.get(
     '/:id',

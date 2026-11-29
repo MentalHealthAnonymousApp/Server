@@ -6,6 +6,7 @@ import MessageServices from './message.service';
 import AppError from '../../error/appError';
 import { Request, Response } from 'express';
 import { errorLogger } from '../../shared/logger';
+import getDashboardOverviewFromDB, { DASHBOARD_RANGES, TDashboardRange } from './message.dashboard';
 
 /* ------------------------------------------------------------------ */
 /*  User                                                                */
@@ -91,6 +92,19 @@ const getMessageStats = catchAsync(async (_req, res) => {
     });
 });
 
+const getDashboardOverview = catchAsync(async (req, res) => {
+    const requested = String(req.query.range ?? '7d') as TDashboardRange;
+    const range = DASHBOARD_RANGES.includes(requested) ? requested : '7d';
+    const result = await getDashboardOverviewFromDB(range);
+
+    sendResponse(res, {
+        statusCode: StatusCodes.OK,
+        success: true,
+        message: 'Dashboard overview fetched successfully',
+        data: result,
+    });
+});
+
 const getSingleMessage = catchAsync(async (req, res) => {
     const result = await MessageServices.getSingleMessageFromDB(req.params.id, req.user);
 
@@ -141,6 +155,7 @@ export const MessageController = {
     getMyMessages,
     getAllMessages,
     getMessageStats,
+    getDashboardOverview,
     getSingleMessage,
     updateMessageStatus,
     deleteMessage,
